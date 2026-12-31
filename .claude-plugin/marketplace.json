@@ -1,0 +1,14 @@
+{
+  "name": "quelto",
+  "description": "Quelto: the founding engineer for your startup.",
+  "owner": {
+    "name": "Sidharth Jain"
+  },
+  "plugins": [
+    {
+      "name": "quelto",
+      "source": "./",
+      "description": "Plans, builds, tests and reviews every feature, keeps things simple, protects your data and learns your rules."
+    }
+  ]
+}

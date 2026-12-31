@@ -1,0 +1,13 @@
+{
+  "name": "quelto",
+  "displayName": "Quelto",
+  "version": "0.1.0",
+  "description": "The founding engineer for your startup. Plans, builds, tests and reviews every feature, keeps things simple, protects your data and learns your rules.",
+  "author": {
+    "name": "Sidharth Jain"
+  },
+  "homepage": "https://github.com/sidharth-graffersid/quelto",
+  "repository": "https://github.com/sidharth-graffersid/quelto",
+  "license": "MIT",
+  "keywords": ["startup", "founding-engineer", "planning", "code-review", "data-safety", "migrations", "workflow"]
+}

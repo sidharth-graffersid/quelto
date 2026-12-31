@@ -10,8 +10,10 @@
 //  4. Docker commands that remove volumes (the local database lives there),
 //  5. only with "lowResource": true, Jest / Vitest / Playwright runs without a single-worker limit,
 //  6. recursive deletes outside temp, scratchpad, build-output and test-output folders,
-//  7. the project's own extra rules in guard.json ("extraDeny": [{ "pattern": "<regex>", "reason": "<text>" }]).
+//  7. the project's own extra rules in guard.json ("extraDeny": [{ "pattern": "<regex>", "reason": "<text>" }]),
+//     which /quelto:init writes for project scripts and for database tools that have no stack pack.
 // Everything else passes through untouched.
+// CLI: node guard.js --test <cases.json> [--config <guard.json>]   proves the rules (see runTests).
 const path = require('path');
 const { projectDirOf, hasProfile, readGuardConfig } = require('./profile');
 
@@ -42,22 +44,8 @@ const STACK_PACKS = {
   supabase: [{ re: /supabase\s+(?:db\s+(?:reset|push)|migration\s+(?:up|repair|squash))\b/i, label: 'supabase db reset/push or migration command changes the database' }],
 };
 
-let raw = '';
-process.stdin.on('data', (c) => (raw += c));
-process.stdin.on('end', () => {
-  let input = {};
-  try {
-    input = JSON.parse(raw);
-  } catch {
-    process.exit(0);
-  }
-  const cmd = String((input.tool_input || {}).command || '');
-  if (!cmd) process.exit(0);
-  const projectDir = projectDirOf(input);
-  if (!hasProfile(projectDir)) process.exit(0);
-  const config = readGuardConfig(projectDir);
-  const owner = config.owner || 'the owner';
-
+// Returns the reasons to deny one command under one guard config (an empty list = the command is allowed).
+function reasonsFor(cmd, config) {
   const reasons = [];
 
   // 1. git: allow only read-only subcommands.
@@ -180,6 +168,79 @@ process.stdin.on('end', () => {
       // A broken pattern in guard.json never blocks work.
     }
   }
+  return reasons;
+}
+
+// Test mode: node guard.js --test <cases.json> [--config <guard.json>]
+// Proves the rules before they are saved: /quelto:init and the build drift check write the cases to a file, so the
+// test commands never pass through the shell (where this guard would block them).
+// cases.json: [{ "command": "<command>", "expect": "deny" | "allow" }, ...]
+// Without --config, the guard.json of the current project's profile is used. Exit 0 = every case passed.
+function runTests(argv) {
+  const opt = (name) => {
+    const i = argv.indexOf(name);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  const fs = require('fs');
+  const casesPath = opt('--test');
+  const configPath = opt('--config');
+  let cases;
+  let config;
+  try {
+    cases = JSON.parse(fs.readFileSync(casesPath, 'utf8'));
+    config = configPath ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : readGuardConfig(projectDirOf());
+  } catch (e) {
+    console.log(`cannot read the cases or the config: ${e.message}`);
+    process.exit(2);
+  }
+  if (!Array.isArray(cases) || cases.length === 0) {
+    console.log('usage: guard.js --test <cases.json> [--config <guard.json>]; cases.json is a non-empty list of { "command", "expect": "deny" | "allow" }');
+    process.exit(2);
+  }
+  let failed = 0;
+  // A broken pattern is ignored in hook mode, so it would protect nothing: report it as a failure here.
+  for (const rule of Array.isArray(config.extraDeny) ? config.extraDeny : []) {
+    try {
+      new RegExp(rule.pattern, 'i');
+      if (!rule.pattern) throw new Error('empty pattern');
+    } catch (e) {
+      failed++;
+      console.log(`FAIL broken extraDeny pattern ${JSON.stringify(rule && rule.pattern)}: ${e.message}`);
+    }
+  }
+  let asExpected = 0;
+  for (const c of cases) {
+    const expect = String((c && c.expect) || '').toLowerCase();
+    const reasons = reasonsFor(String((c && c.command) || ''), config);
+    const got = reasons.length ? 'deny' : 'allow';
+    const ok = (expect === 'deny' || expect === 'allow') && got === expect;
+    if (ok) asExpected++;
+    else failed++;
+    console.log(`${ok ? 'PASS' : 'FAIL'} expect ${expect || '?'}, got ${got}: ${c && c.command}${reasons.length ? ` (${[...new Set(reasons)].join('; ')})` : ''}`);
+  }
+  console.log(`${asExpected} of ${cases.length} cases as expected, ${failed} failure(s)`);
+  process.exit(failed ? 1 : 0);
+}
+
+if (process.argv.includes('--test')) runTests(process.argv);
+
+// Hook mode.
+let raw = '';
+process.stdin.on('data', (c) => (raw += c));
+process.stdin.on('end', () => {
+  let input = {};
+  try {
+    input = JSON.parse(raw);
+  } catch {
+    process.exit(0);
+  }
+  const cmd = String((input.tool_input || {}).command || '');
+  if (!cmd) process.exit(0);
+  const projectDir = projectDirOf(input);
+  if (!hasProfile(projectDir)) process.exit(0);
+  const config = readGuardConfig(projectDir);
+  const owner = config.owner || 'the owner';
+  const reasons = reasonsFor(cmd, config);
 
   if (reasons.length === 0) process.exit(0);
 

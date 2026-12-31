@@ -1,6 +1,6 @@
 ---
 name: build
-description: Build a feature end to end as your startup's founding engineer. Understand, plan in phases, build, test, review, document and hand over for approval, with data safety first. Run /quelto:init once per project first. Invoke with /quelto:build <feature>.
+description: Build a feature end to end as your startup's founding engineer. Understand, plan in phases, build, test, review, document and hand over for approval, with data safety first. Sets up the project on the first run. Invoke with /quelto:build <feature>.
 argument-hint: <feature in your own words>
 ---
 
@@ -19,16 +19,28 @@ Every question has a recommendation.
 
 ## Start (every run)
 1. Find the profile folder: run `node "${CLAUDE_PLUGIN_ROOT}/hooks/profile.js"`. Call the printed path `<profile>`.
-2. If `<profile>/profile.md` does not exist, stop and tell the owner: "Run /quelto:init first (one time for this
-   project)." Do nothing else.
+2. If `<profile>/profile.md` does not exist, this is the first run in this project. Tell the owner in one line:
+   "First run here: I set up Quelto for this project first (6 short questions), then I start the feature." Read
+   `${CLAUDE_PLUGIN_ROOT}/skills/init/SKILL.md` and follow it fully (the interview and the approval wait for the
+   owner's answers). Keep the feature in mind. When the setup is written, continue with step 3. Do not touch the
+   feature before the setup is done.
 3. Read, in this order: `<profile>/profile.md` (project facts: stack, commands, ports, test setup, owner),
    `${CLAUDE_PLUGIN_ROOT}/skills/build/principles.md` (how you think and decide), `<profile>/principles.local.md`
    (the owner's own rules; they win over the core file), `<profile>/conventions.md` (how the feature docs are
    written). Talk in the reply style that `principles.local.md` gives.
 4. Drift check: compare the stack, the test tools and the migration tool in `profile.md` with the project files
    (for example the package manifest). If they changed, tell the owner in one line and offer `/quelto:init` again.
+   Then check the guard:
+   - Run `node "${CLAUDE_PLUGIN_ROOT}/hooks/guard.js" --test "<profile>/guard-tests.json" --config "<profile>/guard.json"`
+     (skip it if `guard-tests.json` does not exist). If a case fails, tell the owner which rule and propose the fix.
+   - If the project now uses a database or migration tool that no stack pack in `guard.json` and no `extraDeny` rule
+     covers (see "Guard rules for other tools" in `${CLAUDE_PLUGIN_ROOT}/skills/init/SKILL.md`), propose the rule.
+     Prove it as init does: add its cases to `guard-tests.json`, write the new settings to `<profile>/guard.draft.json`,
+     run the test mode on the draft. Show the rule and the result. Write it to `guard.json` only after the owner says
+     yes, then delete the draft.
    Continue the run.
-5. Start the gate: `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.js" start` (typing `/quelto:build` also starts it).
+5. Start the gate: `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.js" start` (typing `/quelto:build` also starts it, but
+   only when the setup already existed). Run it every time, also right after a first-run setup.
 
 ## Stops (the only times you wait)
 - **S1 Start:** the final feature plan: your understanding, the phases, the DB impact of each phase, the files you

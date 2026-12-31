@@ -250,6 +250,89 @@ const blocked = (r) => /"decision":"block"/.test(r.stdout);
   check('guard: generic only, npx jest passes (low-resource off)', !genDeny('npx jest src'));
   check('guard: generic only, the message says "the owner"', /Only the owner runs/.test(runGuard(gen, 'git push').stdout));
 
+  // ---- 0.1.1: first-run setup inside /quelto:build ----
+  {
+    // No profile when /quelto:build is typed: no run. The skill runs the setup, then `gate.js start`.
+    const first = fs.mkdtempSync(path.join(os.tmpdir(), 'quelto-first-run-'));
+    gateHook(first, { hook_event_name: 'UserPromptSubmit', session_id: 'S1', prompt: '/quelto:build add refunds' });
+    check('first run: /quelto:build with no profile starts no run', !fs.existsSync(path.join(profileOf(first), 'run', 'state.json')));
+    // The setup's own files (profile, CLAUDE.local.md) are written before the run starts: no state yet.
+    fs.mkdirSync(profileOf(first), { recursive: true });
+    fs.writeFileSync(path.join(profileOf(first), 'profile.md'), '# test\n');
+    gateHook(first, { hook_event_name: 'PostToolUse', session_id: 'S1', tool_name: 'Write', tool_input: { file_path: path.join(first, 'CLAUDE.local.md') } });
+    check('first run: setup writes create no run state', !fs.existsSync(path.join(profileOf(first), 'run', 'state.json')));
+    const r = gateCli(first, 'start');
+    check('first run: gate.js start after the setup starts the run', r.status === 0 && /run started/.test(r.stdout) && state(first).active === true);
+    // A path outside temp folders (the gate ignores edits in temp folders); only the path text is used, no file is written.
+    const workFile = path.join(path.parse(process.cwd()).root, 'quelto-test-project', 'src', 'refunds.ts');
+    gateHook(first, { hook_event_name: 'PostToolUse', session_id: 'S1', tool_name: 'Write', tool_input: { file_path: workFile } });
+    check('first run: the first hook claims the run for the session', state(first).sessionId === 'S1' && state(first).dirty === true);
+    check('first run: the rounds are enforced (stop with unreviewed work is blocked)', blocked(gateHook(first, stop('S1'))));
+  }
+
+  // ---- 0.1.1: guard test mode (proof of the rules) ----
+  {
+    const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'quelto-guard-proof-'));
+    const tfile = (name, obj) => {
+      const p = path.join(tdir, name);
+      fs.writeFileSync(p, JSON.stringify(obj));
+      return p;
+    };
+    const proof = (casesPath, configPath, cwdDir) =>
+      spawnSync('node', [GUARD, '--test', casesPath, ...(configPath ? ['--config', configPath] : [])], {
+        env: cwdDir ? env(cwdDir) : process.env,
+        encoding: 'utf8',
+      });
+    // The example rules from the init skill for tools with no stack pack.
+    const draft = tfile('guard.draft.json', {
+      owner: 'Tester',
+      stacks: ['django'],
+      extraDeny: [
+        { pattern: String.raw`flyway(?:\.cmd)?\s+(?:-\S+\s+)*(?:migrate|clean|baseline|repair|undo)\b`, reason: 'flyway changes the database' },
+        { pattern: String.raw`dotnet\s+ef\s+(?:database\s+(?:update|drop)|migrations\s+remove)\b`, reason: 'dotnet ef changes the database' },
+        { pattern: String.raw`mix\s+ecto\.(?:migrate|rollback|drop|reset|setup)\b`, reason: 'ecto changes the database' },
+        { pattern: String.raw`goose\b[^;&|\n]*\s(?:up|up-by-one|up-to|down|down-to|redo|reset)\b`, reason: 'goose changes the database' },
+      ],
+    });
+    const good = tfile('cases-good.json', [
+      { command: 'flyway -url=jdbc:postgresql://localhost/db migrate', expect: 'deny' },
+      { command: 'flyway clean', expect: 'deny' },
+      { command: 'flyway info', expect: 'allow' },
+      { command: 'dotnet ef database update', expect: 'deny' },
+      { command: 'dotnet ef migrations list', expect: 'allow' },
+      { command: 'mix ecto.migrate', expect: 'deny' },
+      { command: 'mix ecto.migrations', expect: 'allow' },
+      { command: 'goose -dir db postgres "$DB_URL" up', expect: 'deny' },
+      { command: 'goose -dir db postgres "$DB_URL" status', expect: 'allow' },
+      { command: 'python manage.py migrate', expect: 'deny' },
+      { command: 'python manage.py showmigrations', expect: 'allow' },
+      { command: 'git status', expect: 'allow' },
+      { command: 'git commit -m x', expect: 'deny' },
+    ]);
+    let r = proof(good, draft);
+    check('proof: all example rules behave as expected', r.status === 0 && /13 of 13 cases as expected, 0 failure/.test(r.stdout), r.stdout);
+    r = proof(tfile('cases-bad.json', [{ command: 'flyway info', expect: 'deny' }]), draft);
+    check('proof: a wrong expectation fails with exit 1', r.status === 1 && /FAIL expect deny, got allow: flyway info/.test(r.stdout));
+    const broken = tfile('guard.broken.json', { extraDeny: [{ pattern: 'flyway (migrate', reason: 'x' }] });
+    r = proof(tfile('cases-one.json', [{ command: 'git status', expect: 'allow' }]), broken);
+    check('proof: a broken pattern fails (in hook mode it would protect nothing)', r.status === 1 && /broken extraDeny pattern/.test(r.stdout));
+    r = proof(path.join(tdir, 'missing.json'), draft);
+    check('proof: a missing cases file exits 2', r.status === 2);
+    r = proof(tfile('cases-empty.json', []), draft);
+    check('proof: an empty case list exits 2', r.status === 2);
+    // Without --config: the guard.json of the project profile is used.
+    const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'quelto-guard-proof-profile-'));
+    fs.mkdirSync(profileOf(pdir), { recursive: true });
+    fs.writeFileSync(path.join(profileOf(pdir), 'guard.json'), fs.readFileSync(draft));
+    r = proof(good, null, pdir);
+    check('proof: without --config the profile guard.json is used', r.status === 0, r.stdout);
+    // Hook mode still works after the refactor, with an extra rule from the profile.
+    fs.writeFileSync(path.join(profileOf(pdir), 'profile.md'), '# test\n');
+    const hookDeny = (c) => /"permissionDecision":"deny"/.test(runGuard(pdir, c).stdout);
+    check('proof: hook mode blocks a proven extra rule (flyway migrate)', hookDeny('flyway migrate'));
+    check('proof: hook mode allows the read-only form (flyway info)', !hookDeny('flyway info'));
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

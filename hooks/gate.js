@@ -255,7 +255,8 @@ process.stdin.on('end', () => {
   // No run in this project: nothing to do, and no folder is created (the hooks run in every project).
   if (!startsRun && !fs.existsSync(stateFile)) process.exit(0);
   if (event === 'UserPromptSubmit') {
-    // A run starts only in a project that ran /quelto:init (the build skill stops early without a profile).
+    // A run starts here only in a project that has a profile. On a first run the build skill runs the setup first,
+    // then starts the run itself with `gate.js start`.
     if (startsRun && hasProfile(projectDir)) {
       acquireLock();
       save(newRun(sessionId));

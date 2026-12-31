@@ -4,6 +4,8 @@
 //   principles.local.md   the user's own rules (grow over time, with the user's OK)
 //   conventions.md        how the feature docs are written
 //   guard.json            guard settings: { "owner", "stacks": [...], "lowResource", "extraDeny": [{ "pattern", "reason" }] }
+//   guard-tests.json      the proof cases of the guard rules: [{ "command", "expect": "deny" | "allow" }]
+//                         (node hooks/guard.js --test guard-tests.json --config guard.json)
 //   run/state.json        the round gate state of the current /quelto:build run
 // Nothing here is shared with the team. QUELTO_HOME overrides ~/.quelto (used by the tests).
 // CLI: node profile.js [project dir]   prints the profile folder of the project (default: CLAUDE_PROJECT_DIR or cwd).

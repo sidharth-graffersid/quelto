@@ -12,12 +12,13 @@ repo.
 /plugin install quelto@quelto
 ```
 
-Then, once per project:
+Then build a feature:
 
 ```
-/quelto:init
 /quelto:build add refunds to the orders page
 ```
+
+The first run in a project sets Quelto up first (6 short questions), then starts the feature.
 
 ---
 
@@ -65,14 +66,17 @@ depth. Expect a run to cost more tokens than a single-prompt workflow.
 
 ## Setup: `/quelto:init`
 
-Run it once per project (and again after your stack changes). It:
+The first `/quelto:build` in a project runs the setup on its own. Run `/quelto:init` yourself to set up early, or
+again after your stack changes. It:
 
 1. Checks that Node 18+ is installed (the hooks need it).
 2. Scans your repo (read-only): stack, database and migration tool, test setup, dev servers, existing rules. For a
    new project, it asks what you are building and recommends a simple stack.
 3. Asks 6 short questions: the product, live data, the tenant field, product parts (LLM, billing, real-time), your
    machine, and your name and reply style.
-4. Shows a one-screen summary. On your OK, it writes your personal files.
+4. Writes guard rules for your database tools and proves each one against the real guard: a changing command must
+   be blocked and a read-only command must pass.
+5. Shows a one-screen summary. On your OK, it writes your personal files.
 
 ### Where your files live
 
@@ -86,7 +90,7 @@ Edit any of your files at any time.
 
 ## The guard
 
-The guard is active only in projects where you ran `/quelto:init`. In every other project it does nothing.
+The guard is active only in projects that Quelto has set up. In every other project it does nothing.
 
 Always on:
 - git commands that change the repository (read-only git is fine)
@@ -108,6 +112,11 @@ Stack packs (turned on by `/quelto:init` for the stack it finds). Read-only comm
 | Rails | `db:migrate`, `db:reset`, `db:drop` |
 | Laravel | `artisan migrate:fresh`, `db:wipe`, `db:seed` |
 | Supabase | `supabase db reset/push` |
+
+Any other stack (Go, Java, .NET, Elixir, Rust, and more): setup writes a rule for each database or migration tool it
+finds, for example Flyway, Liquibase, goose, golang-migrate, Atlas, EF Core, Ecto, Diesel or SQLx. Each rule is
+proven before it is saved, and every `/quelto:build` runs the proof again. When a new tool shows up in the project,
+Quelto proposes its rule.
 
 You can add your own rules (for example a `db:deploy` script) in `guard.json`. On a machine that is low on RAM,
 `/quelto:init` also turns on single-worker rules for Jest, Vitest and Playwright, and Quelto runs heavy checks one at
